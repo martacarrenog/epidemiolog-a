@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Epidemiología: Tasas, Medidas y Estandarización</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', system-ui, sans-serif; background: #f8fafc; }
+  table { border-collapse: collapse; width: 100%; }
+  a { text-decoration: none; }
+  button { font-family: inherit; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState } = React;
+
+const C = {
+  primary: "#0f4c75", accent: "#1b9aaa", dark: "#1a1a2e"
+};
+
+const concepts = [
+  { id:"tasa", icon:"⏱️", title:"Tasa", color:"#1b9aaa",
+    def:"Cociente que relaciona el número de eventos con el tiempo en que ocurren. Mide la velocidad de aparición de un fenómeno. Se expresa siempre por una unidad de tiempo y una unidad de población.",
+    formula:"Tasa = Nº de eventos / Población de referencia × constante (por 1.000, 10.000 ó 100.000 hab.)",
+    ejemplo:"Tasa bruta de mortalidad: 800 muertes en una población de 100.000 hab. en 1 año → TBM = 8 muertes por 1.000 habitantes/año. La densidad de incidencia usa personas-año en el denominador.",
+    tip:"🔑 Siempre lleva unidades: 'por 1.000 habitantes/año' o 'por 1.000 personas-año'. Sin esas unidades, no es una tasa." },
+  { id:"razon", icon:"➗", title:"Razón / Ratio", color:"#ef8354",
+    def:"División entre dos cantidades donde el numerador NO está incluido en el denominador.",
+    formula:"Razón = A / B (A y B son categorías distintas)",
+    ejemplo:"Ratio hombre/mujer en un hospital: 60 hombres / 40 mujeres = 1,5 → Hay 1,5 hombres por cada mujer.",
+    tip:"🔑 Numerador y denominador son grupos DISTINTOS. Un ratio de sexo es el ejemplo clásico." },
+  { id:"proporcion", icon:"📊", title:"Proporción", color:"#7b2d8b",
+    def:"Fracción en la que el numerador está INCLUIDO en el denominador. Sin unidad de tiempo.",
+    formula:"Proporción = casos / (casos + no casos)",
+    ejemplo:"De 200 pacientes, 40 tienen diabetes → Proporción = 40/200 = 0,2 = 20%",
+    tip:"🔑 Resultado siempre entre 0 y 1. El numerador es parte del denominador." },
+  { id:"incidencia", icon:"🆕", title:"Incidencia", color:"#2ec4b6",
+    def:"Mide casos NUEVOS en una población en riesgo durante un período. Dinámica, mide velocidad.",
+    formula:"IA = Casos nuevos / Población en riesgo al inicio",
+    ejemplo:"En enero hay 1.000 sanos. En diciembre 30 enfermaron → IA = 30/1.000 = 3%",
+    tip:"🔑 Solo personas SANAS al inicio pueden ser casos nuevos (están 'en riesgo')." },
+  { id:"prevalencia", icon:"📸", title:"Prevalencia", color:"#f72585",
+    def:"Proporción de casos EXISTENTES (nuevos + antiguos) en un momento dado. Foto estática.",
+    formula:"Prevalencia = Casos existentes / Población total en ese momento",
+    ejemplo:"Hoy en Madrid: 5.000 diabéticos en una ciudad de 100.000 → P = 5%",
+    tip:"🔑 Incluye casos nuevos Y antiguos. Útil para planificar servicios de salud." },
+  { id:"mortalidad", icon:"💀", title:"Tasa de Mortalidad", color:"#6b21a8",
+    def:"Número de muertes ocurridas en una población durante un año, por cada 1.000 habitantes. Es la tasa bruta de mortalidad (TBM).",
+    formula:"TBM = (Nº de muertes / Población a mitad de año) × 1.000",
+    ejemplo:"800 muertes en una ciudad de 100.000 habitantes → TBM = 800/100.000 × 1.000 = 8 muertes por 1.000 habitantes/año",
+    tip:"🔑 Se expresa en 'muertes por 1.000 habitantes/año'. Puede ser bruta (todas las causas) o específica (por edad, sexo, causa...)." },
+  { id:"letalidad", icon:"🎯", title:"Tasa de Letalidad", color:"#dc2626",
+    def:"Número de muertes por una enfermedad en relación al tiempo que los enfermos estuvieron en riesgo de morir. Es una verdadera tasa, no una proporción.",
+    formula:"Tasa de letalidad = Nº de muertes por la enfermedad / Suma de tiempo en riesgo de los enfermos × 100",
+    ejemplo:"500 enfermos de hepatitis C seguidos un total de 1.000 personas-año, con 20 muertes → Tasa de letalidad = 20/1.000 × 100 = 2 muertes por 100 personas-año",
+    tip:"🔑 Se expresa en 'muertes por 100 personas-año' (o por 1.000). El denominador es tiempo en riesgo, no número de casos. Por eso es una TASA y no una proporción." },
+];
+
+const filas = [
+  { grupo:"Jóvenes (0-44)", pobA:70000, tasaA:2, pobB:30000, tasaB:2.5, pobStd:50000 },
+  { grupo:"Adultos (45-64)", pobA:20000, tasaA:8, pobB:40000, tasaB:8.5, pobStd:30000 },
+  { grupo:"Mayores (65+)", pobA:10000, tasaA:40, pobB:30000, tasaB:41, pobStd:20000 },
+];
+
+function ConceptCard({c, active, onClick}) {
+  return (
+    <div onClick={onClick} style={{cursor:"pointer", border:`2px solid ${active?c.color:"#e5e7eb"}`,
+      borderRadius:12, padding:"14px 18px", background:active?c.color+"15":"#fff",
+      transition:"all 0.2s", boxShadow:active?`0 4px 16px ${c.color}30`:"0 1px 4px #0001"}}>
+      <div style={{fontSize:22}}>{c.icon}</div>
+      <div style={{fontWeight:700, color:active?c.color:"#1a1a2e", fontSize:13, marginTop:4}}>{c.title}</div>
+    </div>
+  );
+}
+
+function ConceptDetail({c}) {
+  return (
+    <div style={{background:"#fff", borderRadius:16, padding:28, boxShadow:"0 4px 24px #0001", border:`2px solid ${c.color}40`}}>
+      <div style={{display:"flex", alignItems:"center", gap:12, marginBottom:16}}>
+        <span style={{fontSize:36}}>{c.icon}</span>
+        <h2 style={{margin:0, color:c.color, fontSize:24}}>{c.title}</h2>
+      </div>
+      <div style={{background:c.color+"10", borderLeft:`4px solid ${c.color}`, borderRadius:8, padding:14, marginBottom:14}}>
+        <strong style={{color:c.color}}>Definición:</strong>
+        <p style={{margin:"6px 0 0", color:"#374151", lineHeight:1.6}}>{c.def}</p>
+      </div>
+      <div style={{background:"#1a1a2e", borderRadius:8, padding:12, marginBottom:14, fontFamily:"monospace", color:"#e2e8f0", fontSize:14}}>
+        📐 {c.formula}
+      </div>
+      <div style={{background:"#f0fdf4", border:"1px solid #86efac", borderRadius:8, padding:12, marginBottom:14}}>
+        <strong style={{color:"#166534"}}>Ejemplo real:</strong>
+        <p style={{margin:"6px 0 0", color:"#166534", fontSize:14, lineHeight:1.6}}>{c.ejemplo}</p>
+      </div>
+      <div style={{background:"#fefce8", border:"1px solid #fde047", borderRadius:8, padding:12, fontSize:14, color:"#713f12"}}>
+        {c.tip}
+      </div>
+    </div>
+  );
+}
+
+function SimuladorEstandarizacion() {
+  const [step, setStep] = useState(0);
+
+  // Ciudad A = población JOVEN pero con peores tasas específicas (más contaminación, peor sanidad)
+  // Ciudad B = población ENVEJECIDA pero con mejores tasas específicas (mejor sanidad)
+  // La tasa BRUTA hace parecer que A es más sana → ¡ENGAÑO! Al estandarizar, A es peor
+  const filas = [
+    { grupo:"Jóvenes (0-44)",   pobA:70000, tasaA:3,  pobB:20000, tasaB:2,  pobStd:45000 },
+    { grupo:"Adultos (45-64)",  pobA:20000, tasaA:12, pobB:30000, tasaB:8,  pobStd:25000 },
+    { grupo:"Mayores (65+)",    pobA:10000, tasaA:45, pobB:50000, tasaB:38, pobStd:30000 },
+  ];
+
+  const totalA   = filas.reduce((s,r)=>s+r.pobA,0);   // 100.000
+  const totalB   = filas.reduce((s,r)=>s+r.pobB,0);   // 100.000
+  const totalStd = filas.reduce((s,r)=>s+r.pobStd,0); // 100.000
+
+  // Tasas brutas (engañosas)
+  const tbA = filas.reduce((s,r)=>s+r.pobA*r.tasaA,0)/totalA;
+  const tbB = filas.reduce((s,r)=>s+r.pobB*r.tasaB,0)/totalB;
+
+  // Casos esperados aplicando tasas específicas a la población estándar
+  const espA = filas.map(r=>({ ...r, casos:(r.tasaA/1000)*r.pobStd }));
+  const espB = filas.map(r=>({ ...r, casos:(r.tasaB/1000)*r.pobStd }));
+
+  const teA = espA.reduce((s,r)=>s+r.casos,0)/totalStd*1000;
+  const teB = espB.reduce((s,r)=>s+r.casos,0)/totalStd*1000;
+
+  const steps = [
+    { title:"El problema: tasas brutas", color:"#ef4444" },
+    { title:"¿Por qué engañan?", color:"#f59e0b" },
+    { title:"Paso 1 — Elige población estándar", color:"#3b82f6" },
+    { title:"Paso 2 — Aplica tasas específicas", color:"#8b5cf6" },
+    { title:"Paso 3 — Resultado final", color:"#16a34a" },
+  ];
+
+  const box = (bg, border, children) => (
+    <div style={{background:bg, border:`1.5px solid ${border}`, borderRadius:10, padding:"14px 16px", marginBottom:14}}>
+      {children}
+    </div>
+  );
+
+  return (
+    <div>
+      {/* Paso a paso navigation */}
+      <div style={{display:"flex", gap:6, marginBottom:20, flexWrap:"wrap"}}>
+        {steps.map((s,i)=>(
+          <button key={i} onClick={()=>setStep(i)} style={{
+            padding:"7px 13px", borderRadius:20, border:`2px solid ${step===i?s.color:"#e5e7eb"}`,
+            cursor:"pointer", background:step===i?s.color:"#fff",
+            color:step===i?"#fff":"#6b7280", fontWeight:step===i?700:400,
+            fontSize:12, transition:"all 0.2s"}}>
+            {i+1}. {s.title}
+          </button>
+        ))}
+      </div>
+
+      {/* PASO 0: Tasas brutas — el problema */}
+      {step===0 && (
+        <div>
+          {box("#fef2f2","#fca5a5",
+            <div>
+              <div style={{fontWeight:700, color:"#991b1b", marginBottom:10}}>⚠️ Situación: Dos ciudades, ambas de 100.000 habitantes</div>
+              <div style={{display:"grid", gridTemplateColumns:"1fr 1fr", gap:12}}>
+                {[{l:"Ciudad A",v:tbA.toFixed(1),c:"#ef4444"},{l:"Ciudad B",v:tbB.toFixed(1),c:"#3b82f6"}].map(x=>(
+                  <div key={x.l} style={{textAlign:"center", background:"#fff", borderRadius:8, padding:16, border:`2px solid ${x.c}30`}}>
+                    <div style={{fontWeight:700, color:x.c}}>{x.l}</div>
+                    <div style={{fontSize:40, fontWeight:800, color:x.c, lineHeight:1.1}}>{x.v}</div>
+                    <div style={{fontSize:12, color:"#6b7280"}}>muertes por 1.000 hab./año</div>
+                  </div>
+                ))}
+              </div>
+              <div style={{marginTop:12, fontSize:14, color:"#991b1b", fontWeight:600}}>
+                ❓ La tasa bruta de Ciudad A (9‰) es mucho menor que la de Ciudad B (21,8‰). ¿Ciudad A es más saludable?
+              </div>
+            </div>
+          )}
+          <button onClick={()=>setStep(1)} style={{width:"100%", padding:12, background:"#ef4444", color:"#fff", border:"none", borderRadius:8, cursor:"pointer", fontWeight:700}}>
+            Descubre el truco →
+          </button>
+        </div>
+      )}
+
+      {/* PASO 1: Por qué engañan */}
+      {step===1 && (
+        <div>
+          {box("#fffbeb","#fcd34d",
+            <div>
+              <div style={{fontWeight:700, color:"#92400e", marginBottom:12}}>🔍 La clave está en la pirámide de edad</div>
+              <div style={{overflowX:"auto"}}>
+                <table style={{fontSize:13, width:"100%"}}>
+                  <thead>
+                    <tr style={{background:"#1a1a2e", color:"#fff"}}>
+                      <th style={{padding:"9px 12px", textAlign:"left"}}>Grupo de edad</th>
+                      <th style={{padding:"9px 12px", textAlign:"right", color:"#fca5a5"}}>Ciudad A</th>
+                      <th style={{padding:"9px 12px", textAlign:"right", color:"#93c5fd"}}>Ciudad B</th>
+                      <th style={{padding:"9px 12px", textAlign:"right", color:"#fca5a5"}}>Tasa A (‰)</th><th style={{padding:"9px 12px", textAlign:"right", color:"#93c5fd"}}>Tasa B (‰)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filas.map((r,i)=>(
+                      <tr key={i} style={{background:i%2===0?"#fafafa":"#fff"}}>
+                        <td style={{padding:"9px 12px", fontWeight:600}}>{r.grupo}</td>
+                        <td style={{padding:"9px 12px", textAlign:"right", color:"#ef4444", fontWeight:600}}>{((r.pobA/totalA)*100).toFixed(0)}%</td>
+                        <td style={{padding:"9px 12px", textAlign:"right", color:"#3b82f6", fontWeight:600}}>{((r.pobB/totalB)*100).toFixed(0)}%</td>
+                        <td style={{padding:"9px 12px", textAlign:"right", color:"#ef4444", fontWeight:700}}>{r.tasaA}‰</td><td style={{padding:"9px 12px", textAlign:"right", color:"#3b82f6", fontWeight:700}}>{r.tasaB}‰</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div style={{marginTop:12, fontSize:14, color:"#92400e", lineHeight:1.7}}>
+                ⚡ <strong>¡Las tasas específicas por edad son IDÉNTICAS en ambas ciudades!</strong><br/>
+                Pero Ciudad A tiene un <strong>70% de jóvenes</strong> y Ciudad B tiene un <strong>50% de mayores</strong> (que mueren más).<br/>
+                La diferencia en la tasa bruta es un <strong>espejismo de la estructura poblacional</strong>, no de la salud real.
+              </div>
+            </div>
+          )}
+          <button onClick={()=>setStep(2)} style={{width:"100%", padding:12, background:"#f59e0b", color:"#fff", border:"none", borderRadius:8, cursor:"pointer", fontWeight:700}}>
+            Ver la solución: estandarizar →
+          </button>
+        </div>
+      )}
+
+      {/* PASO 2: Elegir población estándar */}
+      {step===2 && (
+        <div>
+          {box("#eff6ff","#bfdbfe",
+            <div>
+              <div style={{fontWeight:700, color:"#1e40af", marginBottom:10}}>📐 Paso 1: Elegimos una población estándar</div>
+              <p style={{fontSize:14, color:"#1e3a8a", lineHeight:1.7, marginBottom:12}}>
+                La <strong>población estándar</strong> es una población de referencia con una estructura de edad conocida.
+                Puede ser la suma de las dos ciudades, una de ellas, o una población nacional.<br/>
+                En este caso usamos la <strong>media de ambas</strong>:
+              </p>
+              <table style={{fontSize:13, width:"100%"}}>
+                <thead>
+                  <tr style={{background:"#1a1a2e", color:"#fff"}}>
+                    <th style={{padding:"9px 12px", textAlign:"left"}}>Grupo de edad</th>
+                    <th style={{padding:"9px 12px", textAlign:"right"}}>Población estándar</th>
+                    <th style={{padding:"9px 12px", textAlign:"right"}}>% del total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filas.map((r,i)=>(
+                    <tr key={i} style={{background:i%2===0?"#f0f9ff":"#fff"}}>
+                      <td style={{padding:"9px 12px", fontWeight:600}}>{r.grupo}</td>
+                      <td style={{padding:"9px 12px", textAlign:"right", fontWeight:700, color:"#1e40af"}}>{r.pobStd.toLocaleString()}</td>
+                      <td style={{padding:"9px 12px", textAlign:"right"}}>{((r.pobStd/totalStd)*100).toFixed(0)}%</td>
+                    </tr>
+                  ))}
+                  <tr style={{background:"#dbeafe", fontWeight:700}}>
+                    <td style={{padding:"9px 12px"}}>TOTAL</td>
+                    <td style={{padding:"9px 12px", textAlign:"right", color:"#1e40af"}}>{totalStd.toLocaleString()}</td>
+                    <td style={{padding:"9px 12px", textAlign:"right"}}>100%</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          )}
+          <button onClick={()=>setStep(3)} style={{width:"100%", padding:12, background:"#3b82f6", color:"#fff", border:"none", borderRadius:8, cursor:"pointer", fontWeight:700}}>
+            Aplicar tasas específicas →
+          </button>
+        </div>
+      )}
+
+      {/* PASO 3: Aplicar tasas específicas paso a paso */}
+      {step===3 && (
+        <div>
+          {box("#f5f3ff","#c4b5fd",
+            <div>
+              <div style={{fontWeight:700, color:"#5b21b6", marginBottom:8}}>🔢 Paso 2: Calcular muertes esperadas multiplicación a multiplicación</div>
+              <p style={{fontSize:13, color:"#4c1d95", lineHeight:1.7, marginBottom:14}}>
+                Pregunta clave: <em>"Si ambas ciudades tuvieran la misma estructura de edad (la estándar), ¿cuántas muertes esperaríamos en cada una?"</em><br/>
+                <strong>Fórmula por grupo:</strong> Muertes esperadas = Tasa específica (‰) × Población estándar ÷ 1.000
+              </p>
+
+              {/* Ciudad A */}
+              <div style={{marginBottom:16}}>
+                <div style={{background:"#ef444415", border:"2px solid #ef444440", borderRadius:8, padding:"10px 14px", marginBottom:8}}>
+                  <strong style={{color:"#ef4444"}}>🏙️ CIUDAD A — cálculo grupo a grupo:</strong>
+                </div>
+                {filas.map((r,i)=>{
+                  const mA = (r.tasaA/1000)*r.pobStd;
+                  return (
+                    <div key={i} style={{display:"flex", alignItems:"center", gap:8, padding:"8px 12px",
+                      background:i%2===0?"#fef2f2":"#fff", borderRadius:6, marginBottom:4, fontSize:13, flexWrap:"wrap"}}>
+                      <span style={{fontWeight:700, minWidth:120}}>{r.grupo}:</span>
+                      <span style={{color:"#6b7280"}}>{r.tasaA}‰ × {r.pobStd.toLocaleString()} ÷ 1.000</span>
+                      <span style={{color:"#6b7280"}}>=</span>
+                      <span style={{color:"#6b7280"}}>{r.tasaA} × {r.pobStd.toLocaleString()} ÷ 1.000</span>
+                      <span style={{color:"#6b7280"}}>=</span>
+                      <span style={{fontWeight:800, color:"#ef4444", fontSize:15}}>{mA.toFixed(0)} muertes esperadas</span>
+                    </div>
+                  );
+                })}
+                <div style={{background:"#ef444420", borderRadius:6, padding:"10px 14px", marginTop:6, display:"flex", justifyContent:"space-between", fontWeight:700, fontSize:14}}>
+                  <span style={{color:"#991b1b"}}>Total muertes esperadas Ciudad A:</span>
+                  <span style={{color:"#ef4444", fontSize:18}}>{espA.reduce((s,r)=>s+r.casos,0).toFixed(0)} muertes</span>
+                </div>
+              </div>
+
+              {/* Ciudad B */}
+              <div>
+                <div style={{background:"#3b82f615", border:"2px solid #3b82f640", borderRadius:8, padding:"10px 14px", marginBottom:8}}>
+                  <strong style={{color:"#3b82f6"}}>🏙️ CIUDAD B — cálculo grupo a grupo:</strong>
+                </div>
+                {filas.map((r,i)=>{
+                  const mB = (r.tasaB/1000)*r.pobStd;
+                  return (
+                    <div key={i} style={{display:"flex", alignItems:"center", gap:8, padding:"8px 12px",
+                      background:i%2===0?"#eff6ff":"#fff", borderRadius:6, marginBottom:4, fontSize:13, flexWrap:"wrap"}}>
+                      <span style={{fontWeight:700, minWidth:120}}>{r.grupo}:</span>
+                      <span style={{color:"#6b7280"}}>{r.tasaB}‰ × {r.pobStd.toLocaleString()} ÷ 1.000</span>
+                      <span style={{color:"#6b7280"}}>=</span>
+                      <span style={{color:"#6b7280"}}>{r.tasaB} × {r.pobStd.toLocaleString()} ÷ 1.000</span>
+                      <span style={{color:"#6b7280"}}>=</span>
+                      <span style={{fontWeight:800, color:"#3b82f6", fontSize:15}}>{mB.toFixed(0)} muertes esperadas</span>
+                    </div>
+                  );
+                })}
+                <div style={{background:"#3b82f620", borderRadius:6, padding:"10px 14px", marginTop:6, display:"flex", justifyContent:"space-between", fontWeight:700, fontSize:14}}>
+                  <span style={{color:"#1e40af"}}>Total muertes esperadas Ciudad B:</span>
+                  <span style={{color:"#3b82f6", fontSize:18}}>{espB.reduce((s,r)=>s+r.casos,0).toFixed(0)} muertes</span>
+                </div>
+              </div>
+            </div>
+          )}
+          <button onClick={()=>setStep(4)} style={{width:"100%", padding:12, background:"#8b5cf6", color:"#fff", border:"none", borderRadius:8, cursor:"pointer", fontWeight:700}}>
+            Ver tasa estandarizada final →
+          </button>
+        </div>
+      )}
+
+      {/* PASO 4: Resultado */}
+      {step===4 && (
+        <div>
+          {box("#f0fdf4","#86efac",
+            <div>
+              <div style={{fontWeight:700, color:"#166534", marginBottom:12}}>✅ Paso 3: Dividir total de muertes esperadas entre la población estándar × 1.000</div>
+
+              {/* Cálculo final explícito Ciudad A */}
+              <div style={{background:"#fef2f2", border:"2px solid #ef444440", borderRadius:8, padding:14, marginBottom:12}}>
+                <div style={{fontWeight:700, color:"#ef4444", marginBottom:8}}>🏙️ Ciudad A:</div>
+                <div style={{fontSize:14, color:"#374151", lineHeight:2}}>
+                  Tasa estandarizada = {espA.reduce((s,r)=>s+r.casos,0).toFixed(0)} muertes esperadas ÷ {totalStd.toLocaleString()} hab. estándar × 1.000<br/>
+                  <span style={{fontWeight:800, color:"#ef4444", fontSize:18}}>= {teA.toFixed(1)} muertes por 1.000 hab./año</span>
+                </div>
+                <div style={{fontSize:13, color:"#6b7280", marginTop:6}}>
+                  Tasa bruta original: <span style={{textDecoration:"line-through"}}>{tbA.toFixed(1)}‰</span>
+                </div>
+              </div>
+
+              {/* Cálculo final explícito Ciudad B */}
+              <div style={{background:"#eff6ff", border:"2px solid #3b82f640", borderRadius:8, padding:14, marginBottom:14}}>
+                <div style={{fontWeight:700, color:"#3b82f6", marginBottom:8}}>🏙️ Ciudad B:</div>
+                <div style={{fontSize:14, color:"#374151", lineHeight:2}}>
+                  Tasa estandarizada = {espB.reduce((s,r)=>s+r.casos,0).toFixed(0)} muertes esperadas ÷ {totalStd.toLocaleString()} hab. estándar × 1.000<br/>
+                  <span style={{fontWeight:800, color:"#3b82f6", fontSize:18}}>= {teB.toFixed(1)} muertes por 1.000 hab./año</span>
+                </div>
+                <div style={{fontSize:13, color:"#6b7280", marginTop:6}}>
+                  Tasa bruta original: <span style={{textDecoration:"line-through"}}>{tbB.toFixed(1)}‰</span>
+                </div>
+              </div>
+
+              <div style={{background:"#dcfce7", border:"2px solid #86efac", borderRadius:8, padding:14, fontSize:14, color:"#166534", lineHeight:1.8}}>
+                🎯 <strong>Conclusión:</strong> Las tasas estandarizadas son <strong>prácticamente idénticas ({teA.toFixed(1)}‰ vs {teB.toFixed(1)}‰)</strong>.<br/>
+                La tasa bruta de A parecía mucho mejor ({tbA.toFixed(1)}‰) que la de B ({tbB.toFixed(1)}‰) solo por su población joven.<br/>
+                ➡️ <strong>¡El ranking se ha INVERTIDO! Sin estandarizar, habríamos concluido que A es más sana — y sería completamente FALSO.</strong>
+              </div>
+            </div>
+          )}
+          <button onClick={()=>setStep(0)} style={{width:"100%", padding:12, background:"#6b7280", color:"#fff", border:"none", borderRadius:8, cursor:"pointer", fontWeight:700}}>
+            🔄 Volver al inicio
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+const preguntas = [
+  { q:"Una ciudad tiene 200 casos nuevos de gripe en una población de 50.000 personas sanas en enero. ¿Qué medida es esta?",
+    opts:["Tasa de mortalidad","Incidencia acumulada","Prevalencia","Razón"],
+    ans:1,
+    exp:"Es incidencia acumulada: mide NUEVOS casos sobre la población en riesgo al inicio del período. No incluye tiempo de seguimiento individual." },
+  { q:"En un hospital hay 3 hombres por cada 2 mujeres ingresados. ¿Esto es una...?",
+    opts:["Tasa","Proporción","Razón","Prevalencia"],
+    ans:2,
+    exp:"Es una razón (ratio): el numerador NO está incluido en el denominador. Son dos grupos distintos comparados entre sí." },
+  { q:"50 enfermos de hepatitis C son seguidos y acumulan 200 personas-año. Fallecen 10. ¿Cómo se expresa la tasa de letalidad?",
+    opts:["10/50 × 100 = 20% (proporción de muertos)","10/200 × 100 = 5 muertes por 100 personas-año","10/200 = 0,05 casos por persona","50/200 × 100 = 25%"],
+    ans:1,
+    exp:"La tasa de letalidad es una verdadera TASA: muertes dividido entre el tiempo en riesgo de los enfermos (personas-año), no entre el número de enfermos. Resultado: 5 muertes por 100 personas-año." },
+  { q:"¿Para qué sirve la estandarización directa de tasas?",
+    opts:["Para calcular la prevalencia de una enfermedad","Para comparar poblaciones eliminando el efecto confusor de la estructura de edad","Para medir la incidencia acumulada","Para calcular la tasa de letalidad"],
+    ans:1,
+    exp:"La estandarización elimina el efecto confusor de variables como la edad, aplicando las tasas específicas de cada población a una misma población estándar de referencia." },
+  { q:"Hoy en un municipio hay 500 diabéticos conocidos de 10.000 habitantes. ¿Qué es el 5% resultante?",
+    opts:["Incidencia acumulada","Tasa de mortalidad","Prevalencia puntual","Razón de mortalidad estandarizada"],
+    ans:2,
+    exp:"Prevalencia puntual: proporción de casos existentes (nuevos + antiguos) en un momento concreto. Es una foto, no una película. No requiere tiempo en el denominador." },
+];
+
+function Quiz() {
+  const [current, setCurrent] = useState(0);
+  const [selected, setSelected] = useState(null);
+  const [score, setScore] = useState(0);
+  const [done, setDone] = useState(false);
+  const q = preguntas[current];
+
+  const handleAnswer = (i) => {
+    if (selected !== null) return;
+    setSelected(i);
+    if (i === q.ans) setScore(s=>s+1);
+  };
+  const next = () => {
+    if (current+1>=preguntas.length) { setDone(true); }
+    else { setCurrent(c=>c+1); setSelected(null); }
+  };
+  const restart = () => { setCurrent(0); setSelected(null); setScore(0); setDone(false); };
+
+  if (done) {
+    const pct = (score/preguntas.length)*100;
+    return (
+      <div style={{textAlign:"center", padding:40}}>
+        <div style={{fontSize:64}}>{pct>=80?"🏆":pct>=60?"👍":"📚"}</div>
+        <h2 style={{color:C.primary, margin:"12px 0"}}>{score}/{preguntas.length} correctas</h2>
+        <div style={{fontSize:18, color:pct>=80?"#16a34a":"#ef4444", marginBottom:20}}>
+          {pct>=80?"¡Excelente! Dominas los conceptos.":pct>=60?"¡Bien! Repasa algún concepto.":"Sigue practicando, ¡tú puedes!"}
+        </div>
+        <button onClick={restart} style={{padding:"12px 28px", background:C.primary, color:"#fff", border:"none", borderRadius:24, cursor:"pointer", fontWeight:700, fontSize:16}}>
+          Repetir Quiz 🔄
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <div style={{display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:16}}>
+        <span style={{fontSize:13, color:"#6b7280"}}>Pregunta {current+1} de {preguntas.length}</span>
+        <span style={{background:C.accent+"20", color:C.accent, borderRadius:20, padding:"4px 12px", fontSize:13, fontWeight:700}}>✓ {score} correctas</span>
+      </div>
+      <div style={{background:C.primary, borderRadius:12, padding:20, color:"#fff", marginBottom:20}}>
+        <p style={{margin:0, fontSize:16, lineHeight:1.6, fontWeight:500}}>{q.q}</p>
+      </div>
+      <div style={{display:"grid", gap:10, marginBottom:16}}>
+        {q.opts.map((opt,i)=>{
+          let bg="#fff", border="1.5px solid #e5e7eb", color="#374151";
+          if (selected!==null) {
+            if (i===q.ans) {bg="#f0fdf4"; border="2px solid #22c55e"; color="#166534";}
+            else if (i===selected) {bg="#fef2f2"; border="2px solid #ef4444"; color="#991b1b";}
+          }
+          return (
+            <button key={i} onClick={()=>handleAnswer(i)} style={{
+              padding:"12px 16px", borderRadius:10, border, background:bg, color,
+              cursor:selected===null?"pointer":"default", textAlign:"left", fontSize:14,
+              fontWeight:selected!==null&&i===q.ans?700:400, transition:"all 0.2s"}}>
+              {String.fromCharCode(65+i)}. {opt}
+            </button>
+          );
+        })}
+      </div>
+      {selected!==null && (
+        <div>
+          <div style={{background:"#f0fdf4", border:"1px solid #86efac", borderRadius:8, padding:12, marginBottom:14, fontSize:14, color:"#166534"}}>
+            💡 {q.exp}
+          </div>
+          <button onClick={next} style={{width:"100%", padding:14, background:C.primary, color:"#fff", border:"none", borderRadius:10, cursor:"pointer", fontWeight:700, fontSize:15}}>
+            {current+1>=preguntas.length?"Ver resultado 🏁":"Siguiente →"}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function App() {
+  const [tab, setTab] = useState("conceptos");
+  const [activeConcept, setActiveConcept] = useState(0);
+
+  const tabs = [
+    {id:"conceptos", label:"📖 Conceptos"},
+    {id:"simulador", label:"🔬 Estandarización"},
+    {id:"quiz", label:"🧠 Quiz"},
+    {id:"recursos", label:"🔗 Recursos"},
+  ];
+
+  const resumen = [
+    ["Proporción","Parte/todo","✅ Sí","❌ No"],
+    ["Razón/Ratio","A respecto B","❌ No","❌ No"],
+    ["Tasa","Velocidad de evento","Varía","✅ Sí"],
+    ["Incidencia","Casos nuevos","✅ Sí","✅ Sí"],
+    ["Prevalencia","Casos existentes","✅ Sí","❌ (puntual)"],
+    ["Mortalidad","Muertes en población","✅ Sí","✅ Sí"],
+    ["Letalidad","Muertes en enfermos","✅ Sí","❌"],
+  ];
+
+  return (
+    <div style={{fontFamily:"'Segoe UI',system-ui,sans-serif", background:"#f8fafc", minHeight:"100vh"}}>
+      {/* Header */}
+      <div style={{background:`linear-gradient(135deg,${C.primary},${C.accent})`, padding:"24px 28px", color:"#fff"}}>
+        <div style={{maxWidth:820, margin:"0 auto"}}>
+          <h1 style={{margin:0, fontSize:22, fontWeight:800, letterSpacing:-0.5}}>🦠 Epidemiología: Tasas, Medidas y Estandarización</h1>
+          <p style={{margin:"6px 0 0", opacity:0.85, fontSize:14}}>Herramienta interactiva para clase · Conceptos clave de epidemiología descriptiva</p>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div style={{background:"#fff", borderBottom:"1px solid #e5e7eb", padding:"0 20px"}}>
+        <div style={{maxWidth:820, margin:"0 auto", display:"flex", gap:4, overflowX:"auto"}}>
+          {tabs.map(t=>(
+            <button key={t.id} onClick={()=>setTab(t.id)} style={{
+              padding:"14px 18px", border:"none", background:"none", cursor:"pointer",
+              fontWeight:tab===t.id?700:400, color:tab===t.id?C.primary:"#6b7280",
+              borderBottom:tab===t.id?`3px solid ${C.primary}`:"3px solid transparent",
+              fontSize:14, whiteSpace:"nowrap", transition:"all 0.2s"}}>
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Content */}
+      <div style={{maxWidth:820, margin:"0 auto", padding:"28px 20px"}}>
+
+        {tab==="conceptos" && (
+          <div>
+            <div style={{display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(120px,1fr))", gap:10, marginBottom:24}}>
+              {concepts.map((c,i)=><ConceptCard key={c.id} c={c} active={activeConcept===i} onClick={()=>setActiveConcept(i)} />)}
+            </div>
+            <ConceptDetail c={concepts[activeConcept]} />
+            <div style={{marginTop:24, background:"#fff", borderRadius:16, padding:24, boxShadow:"0 2px 12px #0001"}}>
+              <h3 style={{margin:"0 0 16px", color:C.dark}}>📋 Tabla resumen: Diferencias clave</h3>
+              <div style={{overflowX:"auto"}}>
+                <table style={{fontSize:13}}>
+                  <thead>
+                    <tr style={{background:C.dark, color:"#fff"}}>
+                      <th style={{padding:"10px 12px", textAlign:"left"}}>Medida</th>
+                      <th style={{padding:"10px 12px", textAlign:"left"}}>¿Qué mide?</th>
+                      <th style={{padding:"10px 12px", textAlign:"left"}}>¿Numerador incluido?</th>
+                      <th style={{padding:"10px 12px", textAlign:"left"}}>¿Tiempo?</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {resumen.map(([n,q,inc,t],i)=>(
+                      <tr key={i} style={{background:i%2===0?"#f9fafb":"#fff"}}>
+                        <td style={{padding:"10px 12px", fontWeight:700, color:C.primary}}>{n}</td>
+                        <td style={{padding:"10px 12px"}}>{q}</td>
+                        <td style={{padding:"10px 12px"}}>{inc}</td>
+                        <td style={{padding:"10px 12px"}}>{t}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tab==="simulador" && (
+          <div>
+            <div style={{background:"#fff", borderRadius:16, padding:28, boxShadow:"0 2px 12px #0001", marginBottom:20}}>
+              <h2 style={{margin:"0 0 8px", color:C.primary}}>🔬 Simulador de Estandarización Directa</h2>
+              <p style={{margin:"0 0 20px", color:"#6b7280", fontSize:14}}>
+                Dos ciudades con tasas de mortalidad brutas distintas. ¿Realmente son diferentes? Sigue los pasos para descubrirlo.
+              </p>
+              <SimuladorEstandarizacion />
+            </div>
+            <div style={{background:"#fffbeb", border:"1px solid #fcd34d", borderRadius:12, padding:20}}>
+              <h3 style={{margin:"0 0 10px", color:"#92400e"}}>🎯 Actividad en clase: "El caso de las dos ciudades"</h3>
+              <p style={{margin:"0 0 10px", color:"#713f12", fontSize:14, lineHeight:1.7}}>
+                <strong>Dinámica grupal (20 min):</strong> Divide la clase en grupos. Cada grupo representa una "ciudad" con datos demográficos distintos.
+                Deben calcular manualmente su tasa bruta y luego estandarizar con una población de referencia común.
+                Al final, comparan resultados y debaten: ¿cambió el ranking de ciudades tras estandarizar?
+              </p>
+              <div style={{fontSize:13, color:"#92400e"}}>
+                <strong>Material:</strong> Una hoja con datos de edad, muertes por grupo etario y población estándar. Calculadora permitida.
+              </div>
+            </div>
+          </div>
+        )}
+
+        {tab==="quiz" && (
+          <div style={{background:"#fff", borderRadius:16, padding:28, boxShadow:"0 2px 12px #0001"}}>
+            <h2 style={{margin:"0 0 20px", color:C.primary}}>🧠 Quiz rápido de conceptos</h2>
+            <Quiz />
+          </div>
+        )}
+
+        {tab==="recursos" && (
+          <div style={{display:"grid", gap:16}}>
+            <div style={{background:"#fff", borderRadius:16, padding:24, boxShadow:"0 2px 12px #0001"}}>
+              <h2 style={{margin:"0 0 16px", color:C.primary}}>🎬 Vídeos recomendados (buscar en YouTube)</h2>
+              {[
+                {title:"Tasas, razones y proporciones — Epidemiología",
+                  url:"https://www.youtube.com/results?search_query=tasas+razones+proporciones+epidemiologia+espanol",
+                  desc:"Busca 'tasas razones proporciones epidemiología'. Hay excelentes vídeos de universidades latinoamericanas en español."},
+                {title:"Incidencia vs Prevalencia con ejemplos",
+                  url:"https://www.youtube.com/results?search_query=incidencia+vs+prevalencia+epidemiologia",
+                  desc:"La analogía del lago y el río es la más usada. Búscala en YouTube para entenderlo visualmente."},
+                {title:"Estandarización directa e indirecta de tasas",
+                  url:"https://www.youtube.com/results?search_query=estandarizacion+tasas+directa+indirecta+epidemiologia",
+                  desc:"Canal Statsols y universidades españolas tienen buenos tutoriales paso a paso."},
+              ].map((v,i)=>(
+                <div key={i} style={{display:"flex", gap:14, padding:"14px 0", borderBottom:i<2?"1px solid #f3f4f6":"none"}}>
+                  <div style={{fontSize:28, minWidth:40, textAlign:"center"}}>▶️</div>
+                  <div>
+                    <a href={v.url} target="_blank" rel="noopener noreferrer" style={{color:C.primary, fontWeight:700, fontSize:15}}>{v.title}</a>
+                    <p style={{margin:"4px 0 0", color:"#6b7280", fontSize:13, lineHeight:1.5}}>{v.desc}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div style={{background:"#fff", borderRadius:16, padding:24, boxShadow:"0 2px 12px #0001"}}>
+              <h2 style={{margin:"0 0 16px", color:C.primary}}>🎲 Actividades para clase</h2>
+              {[
+                {emoji:"🏙️", title:'"¿Qué ciudad es más sana?" — Estandarización en grupo', tipo:"Trabajo grupal (20-30 min)",
+                  desc:"Cada grupo recibe datos de mortalidad de 2 ciudades con distinta pirámide poblacional. Calculan tasas brutas, comparan, estandarizan y debaten. ¡El ranking suele cambiar y es muy sorprendente!"},
+                {emoji:"🎰", title:'"Epidemiología Kahoot" — Quiz en tiempo real', tipo:"Kahoot/Mentimeter (10-15 min)",
+                  desc:"Prepara un Kahoot con preguntas sobre diferencias entre tasa/razón/proporción, incidencia/prevalencia y mortalidad/letalidad. Muy dinámico para repasar."},
+                {emoji:"📰", title:'"Detecta el error" — Análisis de noticias reales', tipo:"Individual o pareja (15 min)",
+                  desc:"Da a los alumnos titulares de noticias de salud con datos epidemiológicos (algunos con errores). Deben identificar si se usan correctamente los términos tasa, mortalidad, letalidad..."},
+                {emoji:"🦠", title:'"Brote de salmonela en el colegio" — Caso clínico', tipo:"Simulación de brote (30-40 min)",
+                  desc:"Simula un brote en un comedor escolar. Los alumnos son los epidemiólogos: calculan tasa de ataque, tasa de incidencia e identifican la fuente con datos de alimentos consumidos. Muy inmersivo."},
+                {emoji:"🌍", title:'"Compara países con Our World in Data"', tipo:"Online individual/parejas (20 min)",
+                  desc:"Entra en ourworldindata.org y busca mortalidad por causas o prevalencia de enfermedades. Los alumnos explican por qué no se pueden comparar directamente las tasas brutas."},
+              ].map((a,i)=>(
+                <div key={i} style={{padding:"16px 0", borderBottom:i<4?"1px solid #f3f4f6":"none"}}>
+                  <div style={{display:"flex", alignItems:"flex-start", gap:12}}>
+                    <span style={{fontSize:28}}>{a.emoji}</span>
+                    <div>
+                      <div style={{fontWeight:700, color:C.dark, fontSize:15}}>{a.title}</div>
+                      <div style={{background:C.accent+"20", color:C.accent, borderRadius:20, padding:"2px 10px", fontSize:12, display:"inline-block", margin:"4px 0 6px", fontWeight:600}}>{a.tipo}</div>
+                      <p style={{margin:0, color:"#6b7280", fontSize:13, lineHeight:1.6}}>{a.desc}</p>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div style={{background:`linear-gradient(135deg,${C.primary},${C.accent})`, borderRadius:16, padding:24, color:"#fff"}}>
+              <h3 style={{margin:"0 0 12px"}}>💡 Recursos online gratuitos</h3>
+              <div style={{display:"grid", gap:10}}>
+                {[
+                  {n:"Our World in Data", u:"https://ourworldindata.org", d:"Datos epidemiológicos globales, visuales e interactivos"},
+                  {n:"PAHO Open Data — Indicadores de salud", u:"https://opendata.paho.org/es/indicadores-basicos", d:"Portal interactivo de la OPS con +140 indicadores de salud de las Américas. Datos reales para practicar."},
+                  {n:"Campus PAHO — Epidemiología intermedia (español)", u:"https://campus.paho.org/es/curso/epidemiologia-intermedia-para-los-sistemas-de-salud-en-las-americas-version-en-espanol-2024", d:"Curso gratuito oficial de la OPS sobre epidemiología aplicada, con módulos en español."},
+                  {n:"Estandarización de tasas — PDF Epidemiolog.net", u:"https://www.epidemiolog.net/es/endesarrollo/Estandardizacion.pdf", d:"Capítulo completo sobre estandarización directa e indirecta con ejemplos paso a paso. PDF gratuito."},
+                  {n:"OpenEpi (calculadora epidemiológica)", u:"https://www.openepi.com", d:"Calcula tasas, intervalos de confianza, RR, OR online. Gratis, sin registro."},
+                ].map((r,i)=>(
+                  <a key={i} href={r.u} target="_blank" rel="noopener noreferrer"
+                    style={{background:"rgba(255,255,255,0.15)", borderRadius:10, padding:"10px 14px", color:"#fff", display:"block"}}>
+                    <div style={{fontWeight:700, fontSize:14}}>🔗 {r.n}</div>
+                    <div style={{fontSize:12, opacity:0.85, marginTop:2}}>{r.d}</div>
+                  </a>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
